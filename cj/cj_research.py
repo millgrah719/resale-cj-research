@@ -96,7 +96,6 @@ def rating_of(det):
         except (TypeError, ValueError): continue
         if v > 0 and n > 0: return v, n
     return None, n
-RATING_MIN = 4.0
 
 # ---------- FX ----------
 _fx = None
@@ -218,8 +217,7 @@ def process_product(cj, prod, rate, rate_src, stats, rejected):
         except CJError: det = {}; stats['detail error (rating unknown)'] = stats.get('detail error (rating unknown)', 0) + 1
         sb = store_branded(det, name)
         if sb: stats['brand store'] = stats.get('brand store', 0) + 1; return []
-        rating, reviews = rating_of(det)
-        if rating is not None and rating < RATING_MIN: stats['rating < 4.0'] = stats.get('rating < 4.0', 0) + 1; return []
+        rating, reviews = rating_of(det)      # recorded for information only: Graham did NOT ask for a rating filter, so nothing is skipped for rating
     variants = prod.get('variants') or []
     # colour -> {size -> variant}
     by_col = {}
@@ -386,7 +384,8 @@ def cmd_selftest():
     assert store_branded({'supplierName': ''}, 'Knit Cardigan') is None and store_branded({'supplierName': 'Guangzhou Clothing Co'}, 'Knit Cardigan') is None
     assert rating_of({'score': 3.6, 'commentCount': 12}) == (3.6, 12) and rating_of({'score': 0, 'commentCount': 0})[0] is None and rating_of({})[0] is None
     st2 = {}; f2 = FakeCJ(); f2.det = {'P-low': {'score': 2.0, 'commentCount': 30}, 'P-ok': {'score': 4.6, 'commentCount': 8}, 'P-store': {'supplierNameEn': 'Acme Official Store'}}
-    assert process_product(f2, dict(base, pid='P-low', productNameEn='Knitted Mini Skirt'), rate, src, st2, []) == [] and st2.get('rating < 4.0') == 1
+    low = process_product(f2, dict(base, pid='P-low', productNameEn='Knitted Mini Skirt'), rate, src, st2, [])
+    assert low and low[0]['rating'] == 2.0 and 'rating < 4.0' not in st2      # low rating is NOT a skip reason (no rating filter)
     assert process_product(f2, dict(base, pid='P-store', productNameEn='Knitted Mini Skirt'), rate, src, st2, []) == [] and st2.get('brand store') == 1
     ok = process_product(f2, dict(base, pid='P-ok', productNameEn='High Waist Wide Leg Pants'), rate, src, st2, [])
     assert ok and ok[0]['garment_type'] == 'pants' and ok[0]['rating'] == 4.6

@@ -5,7 +5,7 @@ GitHub's runner IP instead of the box's shared egress IP.
 
 - `cj/cj_research.py` - CJ API research (same rules as AliExpress research: C <= 60 CAD, $15 profit floor,
   Depop/Poshmark/Grailed price rules from `price4.py`, >= 2 colour photos, NWT, no lingerie-looking,
-  no branded / brand-store items, rating >= 4.0 when rated).
+  no branded / brand-store items, rating recorded only, no rating filter).
 - Secret `CJ_API_KEY` (repo secret). The key is never committed; the access token is re-issued each run and deleted.
 - Each run uploads `cj-results-<run_id>` (summary.json + items/<id>/item.json + photos). The box pulls it with
   `/workspace/box_research/cj/pull_gh.py`, reviews it and enqueues passing items.
