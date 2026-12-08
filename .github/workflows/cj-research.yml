@@ -9,9 +9,9 @@ on:
         description: 'comma-separated search keywords (blank = script defaults)'
         default: ''
   schedule:
-    - cron: '17 */2 * * *'        # every 2 hours (UTC)
+    - cron: '0 * * * *'            # hourly (UTC)
 concurrency:
-  group: cj-research              # never two runs at once (CJ: 1 request/second per account)
+  group: cj-api              # never two runs at once (CJ: 1 request/second per account)
   cancel-in-progress: false
 permissions:
   contents: read
@@ -47,7 +47,7 @@ jobs:
           KW: ${{ github.event.inputs.keywords || '' }}
         run: |
           mkdir -p results
-          ARGS=(--pages 2 --max-products "$MAXP" --out "$GITHUB_WORKSPACE/results/items")
+          ARGS=(--pages 2 --max-products "$MAXP" --per-keyword 4 --no-photos --out "$GITHUB_WORKSPACE/results/items")
           if [ -n "$KW" ]; then ARGS+=(--keywords "$KW"); fi
           python3 cj/cj_research.py search "${ARGS[@]}" | tee results/summary.json
           rm -f cj/.token.json

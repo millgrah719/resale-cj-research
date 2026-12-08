@@ -1,0 +1,35 @@
+name: cj-recheck
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: 'space-separated cj_id:pid:vid triples to re-price live (CAD)'
+        required: true
+concurrency:
+  group: cj-api
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Same paths as the box
+        run: |
+          sudo mkdir -p /workspace
+          sudo ln -sfn "$GITHUB_WORKSPACE" /workspace/box_research
+      - name: Live re-check (product/query + freight, ~20 points each)
+        env:
+          CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
+          PAIRS: ${{ github.event.inputs.pairs }}
+        run: |
+          for t in $PAIRS; do
+            IFS=: read -r id pid vid <<< "$t"
+            echo "RECHECK_RESULT $id $(python3 cj/cj_research.py recheck --pid "$pid" --vid "$vid" | tail -1)"
+          done
+          rm -f cj/.token.json

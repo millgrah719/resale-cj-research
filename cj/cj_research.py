@@ -291,8 +291,12 @@ def download_photos(item, d):
         except Exception: continue
     return good
 
+NO_PHOTOS = False   # --no-photos: write item.json (with photo_urls) only; the box downloads the images (keeps GitHub artifacts tiny)
 def write_item(item, out, enqueue):
     d = f'{out}/{item["ae_id"]}'
+    if NO_PHOTOS:
+        os.makedirs(d, exist_ok=True); item = dict(item); item['photos'] = []
+        json.dump(item, open(f'{d}/item.json', 'w'), indent=1); return True
     photos = download_photos(item, d)
     if len(photos) < 2: return False
     item = dict(item); item['photos'] = photos
@@ -308,14 +312,16 @@ def cmd_search(cj, a):
     existing = set(os.listdir(a.out)) if os.path.isdir(a.out) else set()
     stats = {}; rejected = []; written = []; checked = 0
     try:
-        for kw in [k.strip() for k in a.keywords.split(',') if k.strip()]:
+        kws = [k.strip() for k in a.keywords.split(',') if k.strip()]
+        for ki, kw in enumerate(kws):
+            kw_start = checked
             for pg in range(1, a.pages + 1):
                 data = cj.search(kw, pg, 100, max_usd)
                 prods = [p for blk in (data or {}).get('content', []) for p in blk.get('productList', [])]
                 if not prods: break
                 for p in prods:
                     pid = p['id']
-                    if pid in seen or checked >= a.max_products: continue
+                    if pid in seen or checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): continue
                     cat1 = (p.get('oneCategoryName') or '')
                     if cat1 and not re.search(r'women', cat1, re.I): continue
                     if name_ok(p.get('nameEn', ''), p.get('threeCategoryName', '') + ' ' + p.get('twoCategoryName', '')): continue
@@ -327,7 +333,7 @@ def cmd_search(cj, a):
                         if write_item(it, a.out, a.enqueue): written.append(it['ae_id'])
                         else: stats['photo download <2'] = stats.get('photo download <2', 0) + 1
                 json.dump(seen, open(seen_p, 'w'))
-                if checked >= a.max_products: break
+                if checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): break
             if checked >= a.max_products: break
     except PointsLow as e:
         print('STOPPED (points):', e)
@@ -398,6 +404,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('search'); s.add_argument('--keywords', default=','.join(KEYWORDS)); s.add_argument('--pages', type=int, default=2); s.add_argument('--max-products', type=int, default=60)
     s.add_argument('--out', default=f'{CJD}/out'); s.add_argument('--enqueue', action='store_true'); s.add_argument('--reserve', type=int, default=3000)
+    s.add_argument('--per-keyword', type=int, default=0, help='max products checked per keyword (spreads a run over all keywords)'); s.add_argument('--no-photos', action='store_true')
     s.add_argument('--no-detail', action='store_true', help='skip productDetail/query (no rating / shop-name check, saves points)')
     r = sub.add_parser('recheck'); r.add_argument('--pid', required=True); r.add_argument('--vid', required=True); r.add_argument('--reserve', type=int, default=500)
     sub.add_parser('selftest')
@@ -406,5 +413,6 @@ if __name__ == '__main__':
     key = os.environ.get('CJ_API_KEY', '').strip()
     if not key and os.path.exists(f'{CJD}/.key'): key = open(f'{CJD}/.key').read().strip()   # optional chmod 600 file so rc/posting runs need no env
     if not key: sys.exit('CJ_API_KEY is not set (CJ account > API page > API Key). Nothing was called.')
+    NO_PHOTOS = bool(getattr(a, 'no_photos', False))
     cj = CJ(key, reserve=a.reserve); cj.use_detail = not getattr(a, 'no_detail', False)
     (cmd_search if a.cmd == 'search' else cmd_recheck)(cj, a)
