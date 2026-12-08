@@ -1,0 +1,67 @@
+name: cj-research
+on:
+  workflow_dispatch:
+    inputs:
+      max_products:
+        description: 'products to check this run (each ~3 API calls at 1 req/s)'
+        default: '30'
+      keywords:
+        description: 'comma-separated search keywords (blank = script defaults)'
+        default: ''
+  schedule:
+    - cron: '17 */2 * * *'        # every 2 hours (UTC)
+concurrency:
+  group: cj-research              # never two runs at once (CJ: 1 request/second per account)
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: write
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow
+        run: pip install --quiet pillow
+      - name: Same paths as the box
+        run: |
+          sudo mkdir -p /workspace
+          sudo ln -sfn "$GITHUB_WORKSPACE" /workspace/box_research
+          ls -la /workspace/box_research/cj
+      - name: Restore seen product ids
+        uses: actions/cache/restore@v4
+        with:
+          path: cj/seen.json
+          key: cj-seen-${{ github.run_id }}
+          restore-keys: cj-seen-
+      - name: Selftest (no key, no CJ calls)
+        run: python3 cj/cj_research.py selftest | tail -1
+      - name: Search CJ (staging only, nothing enqueued)
+        env:
+          CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
+          MAXP: ${{ github.event.inputs.max_products || '30' }}
+          KW: ${{ github.event.inputs.keywords || '' }}
+        run: |
+          mkdir -p results
+          ARGS=(--pages 2 --max-products "$MAXP" --out "$GITHUB_WORKSPACE/results/items")
+          if [ -n "$KW" ]; then ARGS+=(--keywords "$KW"); fi
+          python3 cj/cj_research.py search "${ARGS[@]}" | tee results/summary.json
+          rm -f cj/.token.json
+      - name: Save seen product ids
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cj/seen.json
+          key: cj-seen-${{ github.run_id }}
+      - name: Upload staged item packets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cj-results-${{ github.run_id }}
+          path: results/
+          retention-days: 7
+          if-no-files-found: warn

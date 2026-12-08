@@ -1,0 +1,12 @@
+# never commit secrets or state
+.key
+*.key
+.token.json
+**/.token.json
+seen.json
+**/seen.json
+out/
+cj/out/
+__pycache__/
+*.pyc
+.env
