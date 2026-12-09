@@ -9,7 +9,7 @@ on:
         description: 'comma-separated search keywords (blank = script defaults)'
         default: ''
   schedule:
-    - cron: '0 * * * *'            # hourly (UTC)
+    - cron: '17 * * * *'           # hourly at :17 UTC (off the :00 peak, when GitHub drops scheduled runs)
 concurrency:
   group: cj-api              # never two runs at once (CJ: 1 request/second per account)
   cancel-in-progress: false
