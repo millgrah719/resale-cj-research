@@ -8,18 +8,25 @@ on:
       keywords:
         description: 'comma-separated search keywords (blank = script defaults)'
         default: ''
+      pages:
+        description: 'search result pages per keyword (100 products per page)'
+        default: '6'
+      per_keyword:
+        description: 'max products checked per keyword (0 = no cap)'
+        default: '0'
   schedule:
     - cron: '17 * * * *'           # hourly at :17 UTC (off the :00 peak, when GitHub drops scheduled runs)
 concurrency:
   group: cj-api              # never two runs at once (CJ: 1 request/second per account)
   cancel-in-progress: false
+  queue: max                 # let queued runs wait instead of cancelling the older pending one
 permissions:
   contents: read
   actions: write
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,9 +52,11 @@ jobs:
           CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
           MAXP: ${{ github.event.inputs.max_products || '30' }}
           KW: ${{ github.event.inputs.keywords || '' }}
+          PAGES: ${{ github.event.inputs.pages || '6' }}
+          PERKW: ${{ github.event.inputs.per_keyword || '0' }}
         run: |
           mkdir -p results
-          ARGS=(--pages 2 --max-products "$MAXP" --per-keyword 4 --no-photos --out "$GITHUB_WORKSPACE/results/items")
+          ARGS=(--pages "$PAGES" --max-products "$MAXP" --per-keyword "$PERKW" --no-photos --out "$GITHUB_WORKSPACE/results/items")
           if [ -n "$KW" ]; then ARGS+=(--keywords "$KW"); fi
           python3 cj/cj_research.py search "${ARGS[@]}" | tee results/summary.json
           rm -f cj/.token.json

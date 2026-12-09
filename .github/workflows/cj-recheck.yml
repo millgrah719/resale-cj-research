@@ -8,6 +8,7 @@ on:
 concurrency:
   group: cj-api
   cancel-in-progress: false
+  queue: max                 # don't cancel a pending cj-research run
 permissions:
   contents: read
 jobs:
