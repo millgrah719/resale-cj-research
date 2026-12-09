@@ -17,7 +17,7 @@ on:
   schedule:
     - cron: '17 * * * *'           # hourly at :17 UTC (off the :00 peak, when GitHub drops scheduled runs)
 concurrency:
-  group: cj-api              # never two runs at once (CJ: 1 request/second per account)
+  group: cj-research         # own group so research never queues live cj-recheck runs (Dec 9 stall)
   cancel-in-progress: false
   queue: max                 # let queued runs wait instead of cancelling the older pending one
 permissions:
