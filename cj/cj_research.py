@@ -138,7 +138,12 @@ class CJ:
         if pi: self.remaining = pi.get('remaining')
         return o
     def login(self):
-        o = self._raw('POST', '/authentication/getAccessToken', body={'apiKey': self.key}, auth=False)
+        for attempt in range(4):   # 1 try + up to 3 retries on CJ QPS / rate-limit login failures
+            o = self._raw('POST', '/authentication/getAccessToken', body={'apiKey': self.key}, auth=False)
+            if o.get('code') == 200: break
+            if attempt < 3 and (o.get('code') in (429, 1600200) or 'too many' in str(o.get('message', '')).lower() or 'qps' in str(o.get('message', '')).lower()):
+                time.sleep(3 + 3 * attempt); continue
+            break
         if o.get('code') != 200: raise SystemExit('CJ login failed: code=%s message=%s' % (o.get('code'), o.get('message')))
         self.tok = o['data']['accessToken']
         fd = os.open(f'{CJD}/.token.json', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
