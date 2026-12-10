@@ -34,7 +34,13 @@ C_CAP = 100.00   # Dec 10 4 PM (Graham): raised 70 -> 100; Depop max 145.99 / Po
 #   black blouse, collar blouse, striped shirt, plaid skirt, wool blend sweater, zip cardigan, cropped cardigan, oversized sweater, turtleneck sweater, black midi dress, puffer vest
 KEYWORDS = ['faux leather jacket women', 'faux fur coat women', 'wool coat women', 'trench coat women', 'blazer women', 'suede jacket women', 'denim jacket women',
             'puffer jacket women', 'teddy coat women', 'bomber jacket women', 'wrap dress', 'plaid dress', 'sequin dress', 'black midi dress', 'sweater dress', 'shirt dress',
-            'maxi dress', 'lace blouse', 'collar blouse', 'black blouse', 'plaid skirt', 'pleated skirt', 'leather skirt', 'zip cardigan', 'cropped cardigan', 'puffer vest']
+            'maxi dress', 'lace blouse', 'collar blouse', 'black blouse', 'plaid skirt', 'pleated skirt', 'leather skirt', 'zip cardigan', 'cropped cardigan', 'puffer vest',
+            # Dec 10 5 PM (Graham: 666 listings today, 999/day after): widened to tops, blouses, knit sweaters, cardigans, dresses, skirts. Sets and accessories (bags/scarves/hats)
+            # are NOT added: the Depop/Poshmark poster has no category flow for them yet (ready_build.G / DEP_OPT), so they could not be queued.
+            'knit sweater women', 'cable knit sweater', 'turtleneck sweater women', 'oversized sweater women', 'mohair sweater women', 'long cardigan women', 'button cardigan women',
+            'knitted cardigan women', 'chiffon blouse women', 'puff sleeve blouse', 'button up shirt women', 'ribbed knit top women', 'square neck top women', 'long sleeve top women',
+            'knit dress women', 'mini dress women', 'long sleeve dress women', 'party dress women', 'a line dress women', 'velvet dress women', 'midi skirt women', 'mini skirt women',
+            'denim skirt women', 'maxi skirt women', 'knit skirt women', 'tweed skirt women']
 # keywords that earlier runs already walked through pages 1-4 (their results are all in the seen cache): their page cursor starts at 5, not 1
 LEGACY_KW = {'faux leather jacket women', 'faux fur coat women', 'wool coat women', 'wrap dress', 'plaid dress', 'sequin dress', 'lace blouse', 'black blouse', 'collar blouse',
              'plaid skirt', 'zip cardigan', 'cropped cardigan', 'black midi dress', 'puffer vest'}
@@ -44,7 +50,7 @@ PRINTED = re.compile(r'floral|flower|polka|\bdots?\b|dotted|\bprint(ed|s)?\b|tie
 # So in the last RESET_WINDOW_H hours before the reset the research reserve is lowered from 3000 to LOW_RESERVE (rechecks need only >= 500: cmd_recheck --reserve 500).
 # Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0). Dec 10 14:50: LOW_RESERVE 1200 -> 1000, 14:55: -> 800 at Graham's request (rechecks need >= 500 + regen ~35/min).
 MIN_PHOTOS = 3
-HIGH_RESERVE = 3000; LOW_RESERVE = 800; RESET_WINDOW_H = 6.0
+HIGH_RESERVE = 500; LOW_RESERVE = 500; RESET_WINDOW_H = 6.0   # Dec 10 5 PM (Graham): spend points fully, keep only ~500 (cj-recheck minimum) so runs/rechecks don't fail
 def dynamic_reserve(n=None):
     n = n or datetime.datetime.now(datetime.timezone.utc)
     return LOW_RESERVE if (24 - (n.hour + n.minute / 60)) <= RESET_WINDOW_H else HIGH_RESERVE
@@ -69,7 +75,7 @@ def garment_type(name):
     if re.search(r'\bcoats?\b|jacket|puffer|blazer|parka|trench|overcoat|windbreaker|bomber|outerwear', n): return 'jacket'
     if re.search(r'\bpants\b|trousers?|wide[- ]leg|flare pants|palazzo|cargo pants|joggers?|slacks|leggings', n): return 'pants'
     if re.search(r'sweater|pullover|jumper|knitwear|knitted top|knit top', n): return 'sweater'
-    if re.search(r'\btop\b|\btee\b|t-shirt|blouse|crop', n) and re.search(r'slim|fitted|\bfit\b|ribbed|rib\b|crop|bodycon|tight|stretch|basic|knit', n): return 'top'
+    if re.search(r'\btops?\b|\btee\b|t-shirt|blouse|\bshirts?\b|crop', n): return 'top'      # Dec 10 5 PM: qualifier requirement dropped (blouses/shirts/tops widened)
     return None
 
 # uppercase tokens that are NOT brand codes (sizes, generic acronyms)
@@ -96,6 +102,8 @@ def store_branded(prod, name):
     return None
 
 def name_ok(name, category=''):
+    if re.search(r'\b(two|2|three|3)[- ]?pieces?\b|\bsets?\b|co-?ords?\b|matching|\bsuits?\b', name, re.I): return 'set/two-piece (poster has no category flow yet)'
+    if re.search(r'jumpsuit|romper|playsuit|overalls?|dungarees?|unitard|catsuit', name, re.I) or re.search(r'jumpsuit|romper|playsuit', category or '', re.I): return 'jumpsuit/romper (never under Dresses)'
     if LINGERIE.search(name) or LINGERIE.search(category or ''): return 'lingerie-looking'
     if BRANDS.search(name): return 'branded'
     if caps_brand_prefix(name): return 'branded'
