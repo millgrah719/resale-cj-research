@@ -9,7 +9,7 @@ Key: env CJ_API_KEY (CJ account > API page > API Key). Never printed, never writ
   python3 cj_research.py selftest                                         -> runs the whole pipeline on canned data (no key, no network except FX)
 
 Per colour variant:  C = qty-1 variantSellPrice (USD) + cheapest freightCalculate CN->CA (USD), x live USD->CAD  (Bank of Canada Valet, fallback price4.USD_CAD)
-Rules: C <= 60; Depop P (.99, max 89.99) and Poshmark Pp (whole $, max 94) from price4.py (0.84P-C>=15 / 0.80Pp-C>=15); >= 2 images of the colour;
+Rules: C <= 70; Depop P (.99, max 102.99) and Poshmark Pp (whole $, max 108) from price4.py (0.84P-C>=15 / 0.80Pp-C>=15); >= 2 images of the colour;
        NWT; no lingerie-looking (satin/cami/slip/sheer/...); not branded.
 Output: <out>/<id>/item.json + 1.jpg.. (id = cj_<pid>_<colour-slug>). Default out = /workspace/box_research/cj/out (staging).
         Use --out /workspace/queue_depop/ready --enqueue to put items in the posting queue (appends ready.jsonl). Nothing is enqueued by default.
@@ -27,9 +27,11 @@ try:
 except Exception:
     rb = None
 
-C_CAP = 60.00
-KEYWORDS = ['mini skirt', 'maxi skirt', 'mini dress', 'bodycon dress', 'knit sweater', 'cardigan', 'fitted top', 'wide leg pants', 'jeans women',
-            'trousers women', 'blazer women', 'jacket women', 'coat women', 'puffer jacket women']
+C_CAP = 70.00   # Dec 10 cap70 (was 60.00); Depop max 102.99 / Poshmark max 108 in price4.py
+# Dec 10 keyword refresh (same list as /workspace/cj_curate/auto_research.sh): boost terms first; pants/wide-leg/flare dropped.
+KEYWORDS = ['faux leather jacket women', 'faux fur coat women', 'wool coat women', 'wrap dress', 'wrap top', 'plaid dress', 'sequin dress',
+            'lace blouse', 'lace trim top', 'black blouse', 'collar blouse', 'striped shirt', 'plaid skirt', 'wool blend sweater',
+            'zip cardigan', 'cropped cardigan', 'oversized sweater', 'turtleneck sweater', 'black midi dress', 'puffer vest']
 now = lambda: datetime.datetime.now().astimezone().isoformat(timespec='seconds')
 
 # ---------- rule filters ----------

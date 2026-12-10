@@ -21,8 +21,9 @@ import sys
 # https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/
 USD_CAD = 1.4239
 
-DEPO_MAX = 89.99
-POSH_MAX = 94
+DEPO_MAX = 102.99  # raised 10:47 Dec 10 (Graham via Reselling Biz, C<=70)
+POSH_MAX = 108
+C_CAP = 70.00  # hard supplier-cost cap (was 60): C = qty-1 price of the exact colour+size + shipping to Canada. Raised 10:47 Dec 10.
 GRAILED_MAX = 64  # USD; ~C$91 at USD_CAD. Under Grailed's $120 reduced-fee break.
 EBAY_MAX = 64.99
 WHATNOT_MAX = 64.99  # CAD; Canadian sellers list in CAD (CAD FAQ)
@@ -68,6 +69,7 @@ EBAY_INSERTION = {
 
 
 def depop_p(c: float) -> float | None:
+    if c > C_CAP + 1e-9: return None   # hard C cap 70 (Dec 10)
     p = math.ceil((15 + c) / 0.84 - 0.99) + 0.99
     while 0.84 * (p - 1) - c >= 15:
         p -= 1
@@ -78,6 +80,7 @@ def depop_p(c: float) -> float | None:
 
 
 def posh_pp(c: float) -> int | None:
+    if c > C_CAP + 1e-9: return None   # hard C cap 70 (Dec 10)
     pp = math.ceil((15 + c) / 0.80 - 1e-9)
     return pp if pp <= POSH_MAX else None
 
