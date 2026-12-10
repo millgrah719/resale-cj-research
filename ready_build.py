@@ -39,11 +39,28 @@ SLEEVELESS = r'tank|cami|halter|tube top|bandeau|sleeveless|strappy|spaghetti'
 POSH_COLOURS = {'Black', 'White', 'Gray', 'Brown', 'Tan', 'Cream', 'Yellow', 'Red', 'Pink', 'Orange', 'Purple', 'Blue', 'Green', 'Gold', 'Silver'}   # Poshmark colour picker; no 'Multi'
 def glength(text):   # Grailed womenswear length for skirts/dresses: midi/maxi if the garment or title says so, else mini
     return 'Maxi' if re.search(r'maxi', text, re.I) else 'Midi' if re.search(r'midi', text, re.I) else 'Mini'
+# Dec 10 colour-mapping fix (run 48543927806 lost 34 of 77 variants to 'colour not mapped'): second-pass names, only consulted when DCOL finds nothing,
+# so every name that already mapped keeps its old result. Values are existing DCOL outputs, so Depop/Poshmark colour pickers are unaffected.
+DCOL2 = {'camel':'Tan','caramel':'Brown','champagne':'Cream','oatmeal':'Cream','oat':'Cream','milk tea':'Tan','milk':'Cream','matcha':'Green','avocado':'Green',
+         'olive':'Green','mint':'Green','sage':'Green','emerald':'Green','lime':'Green','teal':'Green','bluegreen':'Green','blue green':'Green',
+         'turquoise':'Blue','aqua':'Blue','cyan':'Blue','sapphire':'Blue','denim':'Blue','indigo':'Blue','sky':'Blue','lake':'Blue',
+         'ivory':'Cream','nude':'Tan','taupe':'Tan','sand':'Tan','mocha':'Brown','chocolate':'Brown','chestnut':'Brown','maroon':'Burgundy','wine':'Burgundy',
+         'claret':'Burgundy','fuchsia':'Pink','magenta':'Pink','rose':'Pink','blush':'Pink','peach':'Orange','coral':'Orange','salmon':'Orange','rust':'Orange',
+         'tangerine':'Orange','mustard':'Yellow','lemon':'Yellow','lilac':'Purple','violet':'Purple','mauve':'Purple','charcoal':'Grey','pearl':'White',
+         'army':'Green','military':'Green','rose gold':'Gold','off white':'White'}
+COL_MODS = ('light', 'dark', 'deep', 'pale', 'bright', 'hot', 'dusty', 'baby', 'royal', 'navy', 'sky', 'milk', 'off')
 def colour(raw):
     t = (raw or '').lower()
     for k in sorted(DCOL, key=len, reverse=True):
         if re.search(r'\b%s\b' % re.escape(k), t): return DCOL[k]
     if re.search(r'\bprint(s|ed)?\b', t): return 'Multi'   # e.g. 'Multi (chain stripe print)'; only when no named colour matched
+    for k in sorted(DCOL2, key=len, reverse=True):         # Dec 10: second pass, names with no DCOL word (Camel, Champagne, Oatmeal Color, Matcha, Milk Tea Color ...)
+        if re.search(r'\b%s\b' % re.escape(k), t): return DCOL2[k]
+    for tok in re.findall(r'[a-z]+', t):                    # Dec 10: run-together names ('bluegreen', 'navyblue', 'lightgrey'): the whole token must split into known colour words
+        keys = sorted(set(DCOL) | set(DCOL2) | set(COL_MODS), key=len, reverse=True)
+        if re.fullmatch('(?:%s)+' % '|'.join(re.escape(k) for k in keys), tok):
+            segs = re.findall('|'.join(re.escape(k) for k in keys), tok)
+            if any(x in DCOL or x in DCOL2 for x in segs): return colour(' '.join(segs))    # re-run on the split words ('navyblue' -> 'navy blue' -> Navy)
 def garment(gt, title):
     for src in (gt or '', title or ''):
         s = src.lower()
