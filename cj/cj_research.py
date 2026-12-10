@@ -206,6 +206,7 @@ def product_url(pid, name):
     s = re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-')[:80] or 'item'
     return f'https://cjdropshipping.com/product/{s}-p-{pid}.html'
 
+UNMAPPED = {}   # colour names ready_build.colour() could not map, with counts (reported in the search summary)
 def process_product(cj, prod, rate, rate_src, stats, rejected):
     """prod = /product/query data. returns list of item dicts (one per passing colour)"""
     pid = prod['pid']; name = prod.get('productNameEn') or ''
@@ -239,7 +240,8 @@ def process_product(cj, prod, rate, rate_src, stats, rejected):
     fcache = {}; out = []
     for ck, cd in by_col.items():
         col = cd['name']
-        if rb and not rb.colour(col): stats['colour not mapped'] = stats.get('colour not mapped', 0) + 1; continue
+        if rb and not rb.colour(col):
+            stats['colour not mapped'] = stats.get('colour not mapped', 0) + 1; UNMAPPED[col] = UNMAPPED.get(col, 0) + 1; continue   # UNMAPPED -> summary, so new names can be added to ready_build.DCOL2
         size = next((s for s in SIZE_PREF if s in cd['sizes']), None) or sorted(cd['sizes'])[0]
         v = cd['sizes'][size]
         if stock_state(v) is False: stats['out of stock'] = stats.get('out of stock', 0) + 1; continue
@@ -321,8 +323,11 @@ def cmd_search(cj, a):
         for ki, kw in enumerate(kws):
             kw_start = checked
             for pg in range(1, a.pages + 1):
-                data = cj.search(kw, pg, 100, max_usd)
-                prods = [p for blk in (data or {}).get('content', []) for p in blk.get('productList', [])]
+                try: data = cj.search(kw, pg, 100, max_usd)
+                except CJError as e:      # Dec 10: a failed search for one keyword must not end the run; go on to the next keyword (PointsLow still stops it, below)
+                    stats['search error'] = stats.get('search error', 0) + 1; print('search error (%s p%s): %s' % (kw, pg, str(e)[:120]), file=sys.stderr); break
+                # Dec 10: CJ sometimes returns {'content': None} / {'productList': None} (run 48540912447 crashed here with 'NoneType' object is not iterable)
+                prods = [p for blk in ((data or {}).get('content') or []) if blk for p in (blk.get('productList') or [])]
                 if not prods: break
                 for p in prods:
                     pid = p['id']
@@ -332,7 +337,9 @@ def cmd_search(cj, a):
                     if name_ok(p.get('nameEn', ''), p.get('threeCategoryName', '') + ' ' + p.get('twoCategoryName', '')): continue
                     if not garment_type(p.get('nameEn', '')): continue
                     checked += 1; seen[pid] = now()
-                    prod = cj.product(pid)
+                    try: prod = cj.product(pid)
+                    except CJError: stats['product error'] = stats.get('product error', 0) + 1; continue
+                    if not prod or not prod.get('pid'): stats['product empty'] = stats.get('product empty', 0) + 1; continue
                     for it in process_product(cj, prod, rate, rate_src, stats, rejected):
                         if it['ae_id'] in existing: stats['already queued'] = stats.get('already queued', 0) + 1; continue
                         if write_item(it, a.out, a.enqueue): written.append(it['ae_id'])
@@ -343,7 +350,7 @@ def cmd_search(cj, a):
     except PointsLow as e:
         print('STOPPED (points):', e)
     json.dump(seen, open(seen_p, 'w'))
-    print(json.dumps(dict(products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining, usd_cad=rate, fx=rate_src, out=a.out, enqueued=a.enqueue), indent=1))
+    print(json.dumps(dict(products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining, unmapped_colours=UNMAPPED, usd_cad=rate, fx=rate_src, out=a.out, enqueued=a.enqueue), indent=1))
 
 def live_c(cj, pid, vid):
     """live qty-1 C (CAD) for one CJ variant: product/query (variant price, 10 pts) + freightCalculate (10 pts)."""
@@ -403,6 +410,13 @@ def cmd_selftest():
     nr = process_product(FakeCJ(), dict(base, pid='P-nr', productNameEn='Oversized Wool Blazer'), rate, src, {}, [])
     assert nr and nr[0]['rating'] is None and nr[0]['garment_type'] == 'jacket'      # no rating available -> allowed
     assert garment_type('Ribbed Slim Fit Top') == 'top' and garment_type('Lantern Sleeve Cardigan Sweater') == 'cardigan' and garment_type('Phone Case') is None
+    if rb:   # Dec 10 colour-mapping fix + None-search-result guard
+        for n, c in (('Camel', 'Tan'), ('Bluegreen', 'Green'), ('Milk Tea Color', 'Tan'), ('Champagne', 'Cream'), ('Oatmeal Color', 'Cream'), ('Matcha', 'Green'), ('Caramel', 'Brown'),
+                     ('Navyblue', 'Navy'), ('Navy Blue', 'Navy'), ('Ivory Gray', 'Grey'), ('Rose Hem Split', 'Pink')):
+            assert rb.colour(n) == c, (n, rb.colour(n), c)
+        assert rb.colour('Satin') is None and rb.colour('Suit') is None
+    for d in ({'content': None}, {'content': [None, {'productList': None}]}, None):
+        assert [p for blk in ((d or {}).get('content') or []) if blk for p in (blk.get('productList') or [])] == []
     print('SELFTEST OK (rate %s via %s)' % (rate, src))
 
 if __name__ == '__main__':
