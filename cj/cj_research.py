@@ -29,9 +29,24 @@ except Exception:
 
 C_CAP = 70.00   # Dec 10 cap70 (was 60.00); Depop max 102.99 / Poshmark max 108 in price4.py
 # Dec 10 keyword refresh (same list as /workspace/cj_curate/auto_research.sh): boost terms first; pants/wide-leg/flare dropped.
-KEYWORDS = ['faux leather jacket women', 'faux fur coat women', 'wool coat women', 'wrap dress', 'wrap top', 'plaid dress', 'sequin dress',
-            'lace blouse', 'lace trim top', 'black blouse', 'collar blouse', 'striped shirt', 'plaid skirt', 'wool blend sweater',
-            'zip cardigan', 'cropped cardigan', 'oversized sweater', 'turtleneck sweater', 'black midi dress', 'puffer vest']
+# Dec 10 14:45 (points efficiency): coats/jackets first (photo-check pass rate ~25%/product vs 7% for sweaters), sweater terms dropped, more jacket/dress/skirt terms.
+# Previous list (restore if wanted): faux leather jacket women, faux fur coat women, wool coat women, wrap dress, wrap top, plaid dress, sequin dress, lace blouse, lace trim top,
+#   black blouse, collar blouse, striped shirt, plaid skirt, wool blend sweater, zip cardigan, cropped cardigan, oversized sweater, turtleneck sweater, black midi dress, puffer vest
+KEYWORDS = ['faux leather jacket women', 'faux fur coat women', 'wool coat women', 'trench coat women', 'blazer women', 'suede jacket women', 'denim jacket women',
+            'puffer jacket women', 'teddy coat women', 'bomber jacket women', 'wrap dress', 'plaid dress', 'sequin dress', 'black midi dress', 'sweater dress', 'shirt dress',
+            'maxi dress', 'lace blouse', 'collar blouse', 'black blouse', 'plaid skirt', 'pleated skirt', 'leather skirt', 'zip cardigan', 'cropped cardigan', 'puffer vest']
+# keywords that earlier runs already walked through pages 1-4 (their results are all in the seen cache): their page cursor starts at 5, not 1
+LEGACY_KW = {'faux leather jacket women', 'faux fur coat women', 'wool coat women', 'wrap dress', 'plaid dress', 'sequin dress', 'lace blouse', 'black blouse', 'collar blouse',
+             'plaid skirt', 'zip cardigan', 'cropped cardigan', 'black midi dress', 'puffer vest'}
+# Printed/patterned titles failed the photo check 94 times of 560 fails (Dec 8-10): skip them before spending any product/detail/freight points
+PRINTED = re.compile(r'floral|flower|polka|\bdots?\b|dotted|\bprint(ed|s)?\b|tie[- ]?dye|zebra|leopard|animal|graffiti|cartoon|\bhearts?\b|\bstars?\b|fruit|paisley|camo|geometric|abstract|butterfl|cherry|slogan|\bletters?\b|\bink\b|gradient|snake|cow\b', re.I)
+# CJ points reset to the full quota at 00:00 UTC (7 PM Toronto) and regenerate ~total/1440 per minute (~35/min); unspent points are forfeited at the reset.
+# So in the last RESET_WINDOW_H hours before the reset the research reserve is lowered from 3000 to LOW_RESERVE (rechecks need only >= 500: cmd_recheck --reserve 500).
+# Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0).
+HIGH_RESERVE = 3000; LOW_RESERVE = 1200; RESET_WINDOW_H = 6.0
+def dynamic_reserve(n=None):
+    n = n or datetime.datetime.now(datetime.timezone.utc)
+    return LOW_RESERVE if (24 - (n.hour + n.minute / 60)) <= RESET_WINDOW_H else HIGH_RESERVE
 now = lambda: datetime.datetime.now().astimezone().isoformat(timespec='seconds')
 
 # ---------- rule filters ----------
@@ -115,6 +130,7 @@ def usd_cad():
 class CJ:
     def __init__(self, key, gap=1.15, reserve=3000):
         self.key = key; self.gap = gap; self.reserve = reserve; self.last = 0; self.remaining = None; self.calls = 0
+        self.used = None; self.first_pi = None; self.last_pi = None; self.pts = {}; self.n = {}   # per-endpoint points (usedToday deltas) for the run summary
         self.tok = self._load_token()
     def _load_token(self):
         p = f'{CJD}/.token.json'
@@ -137,7 +153,15 @@ class CJ:
             except Exception: o = {'code': e.code, 'message': 'HTTP %s' % e.code}
         self.last = time.time(); self.calls += 1
         pi = o.get('pointsInfo')
-        if pi: self.remaining = pi.get('remaining')
+        if pi:
+            self.remaining = pi.get('remaining')
+            if self.first_pi is None: self.first_pi = dict(pi)
+            self.last_pi = dict(pi)
+            u = pi.get('usedToday')
+            if auth and self.used is not None and u is not None and u >= self.used:
+                ep = path.split('?')[0].rsplit('/', 1)[-1]; self.pts[ep] = self.pts.get(ep, 0) + (u - self.used)
+            if auth: self.n[path.rsplit('/', 1)[-1]] = self.n.get(path.rsplit('/', 1)[-1], 0) + 1
+            if u is not None: self.used = u
         return o
     def login(self):
         for attempt in range(4):   # 1 try + up to 3 retries on CJ QPS / rate-limit login failures
@@ -219,13 +243,6 @@ def process_product(cj, prod, rate, rate_src, stats, rejected):
     sb = store_branded(prod, name)
     if sb: stats['brand store'] = stats.get('brand store', 0) + 1; return []
     rating = None; reviews = 0
-    if getattr(cj, 'use_detail', True):
-        try:
-            det = cj.detail(pid) or {}
-        except CJError: det = {}; stats['detail error (rating unknown)'] = stats.get('detail error (rating unknown)', 0) + 1
-        sb = store_branded(det, name)
-        if sb: stats['brand store'] = stats.get('brand store', 0) + 1; return []
-        rating, reviews = rating_of(det)      # recorded for information only: Graham did NOT ask for a rating filter, so nothing is skipped for rating
     variants = prod.get('variants') or []
     # colour -> {size -> variant}
     by_col = {}
@@ -282,6 +299,16 @@ def process_product(cj, prod, rate, rate_src, stats, rejected):
             rating=rating, reviews=reviews, supplier_name=prod.get('supplierName') or None,
             photos_colour_unverified=True,    # CJ gives ONE image per colour variant; the rest of the gallery is shared. A vision check must confirm >= 2 photos show this colour.
             supplier_colour=col))
+    # Dec 10 14:45: the productDetail call (10 points, rating + supplier shop name) is made only for products that still have a passing colour
+    # (it used to be made for every product before the colour/price/freight checks).
+    if out and getattr(cj, 'use_detail', True):
+        try:
+            det = cj.detail(pid) or {}
+        except CJError: det = {}; stats['detail error (rating unknown)'] = stats.get('detail error (rating unknown)', 0) + 1
+        sb = store_branded(det, name)
+        if sb: stats['brand store'] = stats.get('brand store', 0) + 1; return []
+        rating, reviews = rating_of(det)      # recorded for information only: no rating filter
+        for it in out: it['rating'] = rating; it['reviews'] = reviews
     return out
 
 def download_photos(item, d):
@@ -318,27 +345,34 @@ def write_item(item, out, enqueue):
 def cmd_search(cj, a):
     rate, rate_src = usd_cad(); max_usd = round(C_CAP / rate, 2)
     seen_p = f'{CJD}/seen.json'; seen = json.load(open(seen_p)) if os.path.exists(seen_p) else {}
+    kwpage = seen.setdefault('__kwpage__', {})   # Dec 10 14:45: keyword -> next listV2 page to fetch (pages already walked are never paid for again; 50 points each)
     existing = set(os.listdir(a.out)) if os.path.isdir(a.out) else set()
-    stats = {}; rejected = []; written = []; checked = 0
+    stats = {}; rejected = []; written = []; checked = 0; pages_fetched = 0; cur_pid = None
     try:
         kws = [k.strip() for k in a.keywords.split(',') if k.strip()]
         for ki, kw in enumerate(kws):
             kw_start = checked
-            for pg in range(1, a.pages + 1):
-                try: data = cj.search(kw, pg, 100, max_usd)
+            start = int(kwpage.get(kw) or (5 if kw in LEGACY_KW else 1))
+            if start > 1000: start = 1
+            for pg in range(start, start + a.pages):
+                if pg > 1000: break
+                try: data = cj.search(kw, pg, 100, max_usd); pages_fetched += 1
                 except CJError as e:      # Dec 10: a failed search for one keyword must not end the run; go on to the next keyword (PointsLow still stops it, below)
                     stats['search error'] = stats.get('search error', 0) + 1; print('search error (%s p%s): %s' % (kw, pg, str(e)[:120]), file=sys.stderr); break
                 # Dec 10: CJ sometimes returns {'content': None} / {'productList': None} (run 48540912447 crashed here with 'NoneType' object is not iterable)
                 prods = [p for blk in ((data or {}).get('content') or []) if blk for p in (blk.get('productList') or [])]
-                if not prods: break
+                if not prods: kwpage[kw] = pg; break
+                partial = False
                 for p in prods:
                     pid = p['id']
-                    if pid in seen or checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): continue
+                    if pid in seen: continue
                     cat1 = (p.get('oneCategoryName') or '')
                     if cat1 and not re.search(r'women', cat1, re.I): continue
                     if name_ok(p.get('nameEn', ''), p.get('threeCategoryName', '') + ' ' + p.get('twoCategoryName', '')): continue
                     if not garment_type(p.get('nameEn', '')): continue
-                    checked += 1; seen[pid] = now()
+                    if PRINTED.search(p.get('nameEn', '')): stats['printed title (skipped before any call)'] = stats.get('printed title (skipped before any call)', 0) + 1; seen[pid] = now(); continue
+                    if checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): partial = True; break
+                    checked += 1; seen[pid] = now(); cur_pid = pid
                     try: prod = cj.product(pid)
                     except CJError: stats['product error'] = stats.get('product error', 0) + 1; continue
                     if not prod or not prod.get('pid'): stats['product empty'] = stats.get('product empty', 0) + 1; continue
@@ -346,13 +380,19 @@ def cmd_search(cj, a):
                         if it['ae_id'] in existing: stats['already queued'] = stats.get('already queued', 0) + 1; continue
                         if write_item(it, a.out, a.enqueue): written.append(it['ae_id'])
                         else: stats['photo download <2'] = stats.get('photo download <2', 0) + 1
+                    cur_pid = None
+                if not partial: kwpage[kw] = pg + 1      # whole page consumed (every unseen product handled): next run starts after it
+                else: kwpage[kw] = pg
                 json.dump(seen, open(seen_p, 'w'))
-                if checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): break
+                if partial or checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): break
             if checked >= a.max_products: break
     except PointsLow as e:
         print('STOPPED (points):', e)
+        if cur_pid: seen.pop(cur_pid, None)      # the product being processed was cut off: look at it again next run
     json.dump(seen, open(seen_p, 'w'))
-    print(json.dumps(dict(products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining, unmapped_colours=UNMAPPED, usd_cad=rate, fx=rate_src, out=a.out, enqueued=a.enqueue), indent=1))
+    print(json.dumps(dict(products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining,
+                          reserve=cj.reserve, list_pages_fetched=pages_fetched, points_by_endpoint=cj.pts, calls_by_endpoint=cj.n, points_first=cj.first_pi, points_last=cj.last_pi,
+                          kw_cursors={k: v for k, v in kwpage.items()}, unmapped_colours=UNMAPPED, usd_cad=rate, fx=rate_src, out=a.out, enqueued=a.enqueue), indent=1))
 
 def live_c(cj, pid, vid):
     """live qty-1 C (CAD) for one CJ variant: product/query (variant price, 10 pts) + freightCalculate (10 pts)."""
@@ -424,7 +464,7 @@ def cmd_selftest():
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('search'); s.add_argument('--keywords', default=','.join(KEYWORDS)); s.add_argument('--pages', type=int, default=2); s.add_argument('--max-products', type=int, default=60)
-    s.add_argument('--out', default=f'{CJD}/out'); s.add_argument('--enqueue', action='store_true'); s.add_argument('--reserve', type=int, default=3000)
+    s.add_argument('--out', default=f'{CJD}/out'); s.add_argument('--enqueue', action='store_true'); s.add_argument('--reserve', type=int, default=None, help='stop when points remaining < this (default: dynamic_reserve(): 3000, or 1200 in the last 6 h before the 00:00 UTC reset)')
     s.add_argument('--per-keyword', type=int, default=0, help='max products checked per keyword (spreads a run over all keywords)'); s.add_argument('--no-photos', action='store_true')
     s.add_argument('--no-detail', action='store_true', help='skip productDetail/query (no rating / shop-name check, saves points)')
     r = sub.add_parser('recheck'); r.add_argument('--pid', required=True); r.add_argument('--vid', required=True); r.add_argument('--reserve', type=int, default=500)
@@ -435,5 +475,5 @@ if __name__ == '__main__':
     if not key and os.path.exists(f'{CJD}/.key'): key = open(f'{CJD}/.key').read().strip()   # optional chmod 600 file so rc/posting runs need no env
     if not key: sys.exit('CJ_API_KEY is not set (CJ account > API page > API Key). Nothing was called.')
     NO_PHOTOS = bool(getattr(a, 'no_photos', False))
-    cj = CJ(key, reserve=a.reserve); cj.use_detail = not getattr(a, 'no_detail', False)
+    cj = CJ(key, reserve=(a.reserve if getattr(a, 'reserve', None) is not None else dynamic_reserve())); cj.use_detail = not getattr(a, 'no_detail', False)
     (cmd_search if a.cmd == 'search' else cmd_recheck)(cj, a)
