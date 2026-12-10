@@ -42,8 +42,9 @@ LEGACY_KW = {'faux leather jacket women', 'faux fur coat women', 'wool coat wome
 PRINTED = re.compile(r'floral|flower|polka|\bdots?\b|dotted|\bprint(ed|s)?\b|tie[- ]?dye|zebra|leopard|animal|graffiti|cartoon|\bhearts?\b|\bstars?\b|fruit|paisley|camo|geometric|abstract|butterfl|cherry|slogan|\bletters?\b|\bink\b|gradient|snake|cow\b', re.I)
 # CJ points reset to the full quota at 00:00 UTC (7 PM Toronto) and regenerate ~total/1440 per minute (~35/min); unspent points are forfeited at the reset.
 # So in the last RESET_WINDOW_H hours before the reset the research reserve is lowered from 3000 to LOW_RESERVE (rechecks need only >= 500: cmd_recheck --reserve 500).
-# Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0). Dec 10 14:50: LOW_RESERVE 1200 -> 1000 at Graham's request.
-HIGH_RESERVE = 3000; LOW_RESERVE = 1000; RESET_WINDOW_H = 6.0
+# Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0). Dec 10 14:50: LOW_RESERVE 1200 -> 1000, 14:55: -> 800 at Graham's request (rechecks need >= 500 + regen ~35/min).
+MIN_PHOTOS = 3
+HIGH_RESERVE = 3000; LOW_RESERVE = 800; RESET_WINDOW_H = 6.0
 def dynamic_reserve(n=None):
     n = n or datetime.datetime.now(datetime.timezone.utc)
     return LOW_RESERVE if (24 - (n.hour + n.minute / 60)) <= RESET_WINDOW_H else HIGH_RESERVE
@@ -155,7 +156,7 @@ class CJ:
         pi = o.get('pointsInfo')
         if pi:
             self.remaining = pi.get('remaining')
-            if self.first_pi is None: self.first_pi = dict(pi)
+            if self.first_pi is None: self.first_pi = dict(pi); self.used = None; self.last_pi = dict(pi); return o
             self.last_pi = dict(pi)
             u = pi.get('usedToday')
             if auth and self.used is not None and u is not None and u >= self.used:
@@ -272,7 +273,7 @@ def process_product(cj, prod, rate, rate_src, stats, rejected):
         others = set().union(*[s for k, s in other_imgs.items() if k != ck]) if len(other_imgs) > 1 else set()
         extra = [u for u in gallery if u not in others and u not in mine]
         photos = (mine + extra)[:8]
-        if len(photos) < 2: stats['<2 images'] = stats.get('<2 images', 0) + 1; continue
+        if len(photos) < MIN_PHOTOS: stats['<%d images' % MIN_PHOTOS] = stats.get('<%d images' % MIN_PHOTOS, 0) + 1; continue   # Dec 10 14:55: MIN_PHOTOS 2 -> 3 (colour image + >= 2 shared shots; one-photo colours always failed the visual check)
         fk = (v.get('variantWeight'), v.get('variantVolume'), v.get('variantLength'), v.get('variantWidth'), v.get('variantHeight'))
         if fk not in fcache:
             try: fr = cj.freight(v['vid'])
