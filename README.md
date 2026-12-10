@@ -3,7 +3,7 @@
 CJdropshipping supplier research for the resale business, run on GitHub Actions so it uses
 GitHub's runner IP instead of the box's shared egress IP.
 
-- `cj/cj_research.py` - CJ API research (same rules as AliExpress research: C <= 70 CAD, $15 profit floor,
+- `cj/cj_research.py` - CJ API research (same rules as AliExpress research: C <= 100 CAD, $15 profit floor,
   Depop/Poshmark/Grailed price rules from `price4.py`, >= 2 colour photos, NWT, no lingerie-looking,
   no branded / brand-store items, rating recorded only, no rating filter).
 - Secret `CJ_API_KEY` (repo secret). The key is never committed; the access token is re-issued each run and deleted.
