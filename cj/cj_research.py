@@ -42,8 +42,8 @@ LEGACY_KW = {'faux leather jacket women', 'faux fur coat women', 'wool coat wome
 PRINTED = re.compile(r'floral|flower|polka|\bdots?\b|dotted|\bprint(ed|s)?\b|tie[- ]?dye|zebra|leopard|animal|graffiti|cartoon|\bhearts?\b|\bstars?\b|fruit|paisley|camo|geometric|abstract|butterfl|cherry|slogan|\bletters?\b|\bink\b|gradient|snake|cow\b', re.I)
 # CJ points reset to the full quota at 00:00 UTC (7 PM Toronto) and regenerate ~total/1440 per minute (~35/min); unspent points are forfeited at the reset.
 # So in the last RESET_WINDOW_H hours before the reset the research reserve is lowered from 3000 to LOW_RESERVE (rechecks need only >= 500: cmd_recheck --reserve 500).
-# Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0).
-HIGH_RESERVE = 3000; LOW_RESERVE = 1200; RESET_WINDOW_H = 6.0
+# Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0). Dec 10 14:50: LOW_RESERVE 1200 -> 1000 at Graham's request.
+HIGH_RESERVE = 3000; LOW_RESERVE = 1000; RESET_WINDOW_H = 6.0
 def dynamic_reserve(n=None):
     n = n or datetime.datetime.now(datetime.timezone.utc)
     return LOW_RESERVE if (24 - (n.hour + n.minute / 60)) <= RESET_WINDOW_H else HIGH_RESERVE
