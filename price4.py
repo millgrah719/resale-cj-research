@@ -22,7 +22,7 @@ import sys
 USD_CAD = 1.4239
 
 DEPO_MAX = 145.99  # raised 4:06 PM Dec 10 (Graham, $22.50 listing floor, C<=100); was 139.99
-POSH_MAX = 153     # raised 4:06 PM Dec 10 (Graham, $22.50 listing floor, C<=100); was 145
+POSH_MAX = 154     # raised 4:06 PM Dec 10 (Graham, $22.50 listing floor, C<=100); was 145
 C_CAP = 100.00  # hard supplier-cost cap (was 70, before that 60): C = qty-1 price of the exact colour+size + shipping to Canada. Raised to 100 at 4:00 PM Dec 10 (Graham).
 FLOOR = 22.50  # Dec 10 4:06 PM (Graham): listing profit floor 15 -> 22.50 for Depop/Poshmark, so offers have wiggle room (offers themselves keep a $15 minimum). Grailed/eBay/Whatnot unchanged at 15.
 GRAILED_MAX = 64  # USD; ~C$91 at USD_CAD. Under Grailed's $120 reduced-fee break.

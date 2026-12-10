@@ -84,7 +84,7 @@ def build(ae, force=False):
     for k_in, k in (('P_depop', 'P_depop'), ('P_posh', 'P_posh'), ('P_grailed_usd', 'P_grailed_usd')):
         if it.get(k_in) is not None and pr[k] is not None and abs(float(it[k_in]) - pr[k]) > 0.005: notes.append(f'{k_in} in item.json {it[k_in]} != recomputed {pr[k]} (recomputed used)')
     problems = []
-    if pr['P_depop'] is None or pr['P_posh'] is None: problems.append('no Depop/Poshmark price at the $22.50 listing floor within caps (Depop max 145.99 / Poshmark max 153; C <= 100)')
+    if pr['P_depop'] is None or pr['P_posh'] is None: problems.append('no Depop/Poshmark price at the $22.50 listing floor within caps (Depop max 145.99 / Poshmark max 154; C <= 100)')
     row = garment(it.get('garment_type'), it.get('title'))
     if not row: problems.append('garment_type %r not mapped' % it.get('garment_type'))
     col = colour(it.get('colour'))
