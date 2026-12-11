@@ -50,7 +50,7 @@ PRINTED = re.compile(r'floral|flower|polka|\bdots?\b|dotted|\bprint(ed|s)?\b|tie
 # So in the last RESET_WINDOW_H hours before the reset the research reserve is lowered from 3000 to LOW_RESERVE (rechecks need only >= 500: cmd_recheck --reserve 500).
 # Before Dec 10 14:45 the reserve was always 3000 (restore: set RESET_WINDOW_H = 0). Dec 10 14:50: LOW_RESERVE 1200 -> 1000, 14:55: -> 800 at Graham's request (rechecks need >= 500 + regen ~35/min).
 MIN_PHOTOS = 3
-HIGH_RESERVE = 500; LOW_RESERVE = 500; RESET_WINDOW_H = 6.0   # Dec 10 5 PM (Graham): spend points fully, keep only ~500 (cj-recheck minimum) so runs/rechecks don't fail
+HIGH_RESERVE = 0; LOW_RESERVE = 0; RESET_WINDOW_H = 6.0   # Dec 11 11:56 AM (Graham): reserve 500 -> 0, spend all points before the 7 PM reset. Was: Dec 10 5 PM (Graham): spend points fully, keep only ~500 (cj-recheck minimum) so runs/rechecks don't fail
 def dynamic_reserve(n=None):
     n = n or datetime.datetime.now(datetime.timezone.utc)
     return LOW_RESERVE if (24 - (n.hour + n.minute / 60)) <= RESET_WINDOW_H else HIGH_RESERVE
@@ -476,7 +476,7 @@ if __name__ == '__main__':
     s.add_argument('--out', default=f'{CJD}/out'); s.add_argument('--enqueue', action='store_true'); s.add_argument('--reserve', type=int, default=None, help='stop when points remaining < this (default: dynamic_reserve(): 3000, or 1200 in the last 6 h before the 00:00 UTC reset)')
     s.add_argument('--per-keyword', type=int, default=0, help='max products checked per keyword (spreads a run over all keywords)'); s.add_argument('--no-photos', action='store_true')
     s.add_argument('--no-detail', action='store_true', help='skip productDetail/query (no rating / shop-name check, saves points)')
-    r = sub.add_parser('recheck'); r.add_argument('--pid', required=True); r.add_argument('--vid', required=True); r.add_argument('--reserve', type=int, default=500)
+    r = sub.add_parser('recheck'); r.add_argument('--pid', required=True); r.add_argument('--vid', required=True); r.add_argument('--reserve', type=int, default=0)
     sub.add_parser('selftest')
     a = ap.parse_args()
     if a.cmd == 'selftest': cmd_selftest(); sys.exit(0)
