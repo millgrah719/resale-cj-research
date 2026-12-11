@@ -34,7 +34,7 @@ C_CAP = 100.00   # Dec 10 4 PM (Graham): raised 70 -> 100; Depop max 145.99 / Po
 #   black blouse, collar blouse, striped shirt, plaid skirt, wool blend sweater, zip cardigan, cropped cardigan, oversized sweater, turtleneck sweater, black midi dress, puffer vest
 KEYWORDS = ['faux leather jacket women', 'faux fur coat women', 'wool coat women', 'trench coat women', 'blazer women', 'suede jacket women', 'denim jacket women',
             'puffer jacket women', 'teddy coat women', 'bomber jacket women', 'wrap dress', 'plaid dress', 'sequin dress', 'black midi dress', 'sweater dress', 'shirt dress',
-            'maxi dress', 'lace blouse', 'collar blouse', 'black blouse', 'plaid skirt', 'pleated skirt', 'leather skirt', 'zip cardigan', 'cropped cardigan', 'puffer vest',
+            'lace trim top', 'lace blouse', 'collar blouse', 'black blouse', 'plaid skirt', 'pleated skirt', 'leather skirt', 'zip cardigan', 'cropped cardigan', 'puffer vest',
             # Dec 10 5 PM (Graham: 666 listings today, 999/day after): widened to tops, blouses, knit sweaters, cardigans, dresses, skirts. Sets and accessories (bags/scarves/hats)
             # are NOT added: the Depop/Poshmark poster has no category flow for them yet (ready_build.G / DEP_OPT), so they could not be queued.
             'knit sweater women', 'cable knit sweater', 'turtleneck sweater women', 'oversized sweater women', 'mohair sweater women', 'long cardigan women', 'button cardigan women',
