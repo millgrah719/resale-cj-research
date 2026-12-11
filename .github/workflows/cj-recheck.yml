@@ -15,6 +15,9 @@ jobs:
   recheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,13 +27,20 @@ jobs:
         run: |
           sudo mkdir -p /workspace
           sudo ln -sfn "$GITHUB_WORKSPACE" /workspace/box_research
-      - name: Live re-check (product/query + freight, ~20 points each)
+      - name: Live re-check (exact variant with inventory + freight, ~20 points each)
         env:
           CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
           PAIRS: ${{ github.event.inputs.pairs }}
         run: |
+          set -euo pipefail
+          trap 'rm -f cj/.token.json' EXIT
           for t in $PAIRS; do
             IFS=: read -r id pid vid <<< "$t"
-            echo "RECHECK_RESULT $id $(python3 cj/cj_research.py recheck --pid "$pid" --vid "$vid" | tail -1)"
+            if result="$(python3 cj/cj_research.py recheck --pid "$pid" --vid "$vid")"; then
+              printf 'RECHECK_RESULT %s %s\n' "$id" "$result"
+            else
+              status=$?
+              printf 'RECHECK_RESULT %s %s\n' "$id" "$result"
+              exit "$status"
+            fi
           done
-          rm -f cj/.token.json

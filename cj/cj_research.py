@@ -205,6 +205,7 @@ class CJ:
         if max_usd: p['endSellPrice'] = max_usd
         return self.call('GET', '/product/listV2', p)
     def product(self, pid): return self.call('GET', '/product/query', {'pid': pid})
+    def variant(self, vid): return self.call('GET', '/product/variant/queryByVid', {'vid': vid, 'features': 'enable_inventory'})
     def detail(self, pid): return self.call('POST', '/product/productDetail/query', body={'id': pid})   # rating (score/commentCount) + supplier shop name
     def freight(self, vid, country='CA'):
         return self.call('POST', '/logistic/freightCalculate', body={'startCountryCode': 'CN', 'endCountryCode': country, 'products': [{'quantity': 1, 'vid': vid}]})
@@ -411,19 +412,42 @@ def cmd_search(cj, a):
     return 2 if status == 'blocked_api_points' else 0
 
 def live_c(cj, pid, vid):
-    """live qty-1 C (CAD) for one CJ variant: product/query (variant price, 10 pts) + freightCalculate (10 pts)."""
+    """Exact-variant CN stock and qty-1 product+freight subtotal; not complete landed cost."""
     rate, src = usd_cad()
-    prod = cj.product(pid); v = next((x for x in prod.get('variants', []) if x.get('vid') == vid), None)
-    if not v: return dict(ok=False, reason='variant gone')
-    st = stock_state(v)
-    if st is False: return dict(ok=False, reason='out of stock')
+    v = cj.variant(vid) or {}
+    evidence = dict(pid=pid, vid=vid, quantity=1, origin_country='CN', destination_country='CA', stock_checked_at=now())
+    if str(v.get('pid')) != str(pid) or str(v.get('vid')) != str(vid):
+        return dict(evidence, ok=False, stock_ok=False, stock_verified=False, reason='variant identity mismatch or gone')
+    rows = [r for r in (v.get('inventories') or []) if r.get('countryCode') == 'CN']
+    # CJ distinguishes warehouse-managed inventory from factory/sourcing inventory.
+    # Require one verified CN warehouse row with >=1 CJ-managed unit; never infer
+    # on-hand stock from totalInventory, factoryInventory, or a different country.
+    def on_hand(row):
+        try: return str(row.get('verifiedWarehouse')) == '1' and int(row.get('cjInventory', 0)) >= 1
+        except (TypeError, ValueError): return False
+    evidence.update(stock_inventory=rows, stock_basis='verified_cj_managed_inventory_CN', stock_ok=any(on_hand(r) for r in rows))
+    evidence['stock_verified'] = evidence['stock_ok']
+    if not evidence['stock_ok']:
+        return dict(evidence, ok=False, reason='verified CJ-managed CN inventory unavailable; factory or unknown stock is held')
     fr = [f for f in (cj.freight(vid) or []) if f.get('logisticPrice') is not None]
-    if not fr: return dict(ok=False, reason='no freight to CA')
+    if not fr: return dict(evidence, ok=False, reason='no freight to CA')
     f = min(fr, key=lambda x: float(x['logisticPrice'])); price = float(v['variantSellPrice']); ship = float(f['logisticPrice'])
-    return dict(ok=True, C=round((price + ship) * rate, 2), variant_price_usd=price, freight_usd=ship, freight_method=f.get('logisticName'), usd_cad=rate, fx=src, stock_ok=st, checked_at=now())
+    expires = datetime.datetime.fromisoformat(evidence['stock_checked_at']) + datetime.timedelta(minutes=10)
+    return dict(evidence, ok=True, C=round((price + ship) * rate, 2), variant_price_usd=price, freight_usd=ship,
+                freight_method=f.get('logisticName'), freight_days=f.get('logisticAging'), usd_cad=rate, fx=src,
+                checked_at=now(), expires_at=expires.isoformat(timespec='seconds'), cost_complete=False,
+                cost_scope='product_plus_freight_only', variant_sku=v.get('variantSku'), variant_key=v.get('variantKey'))
 
 def cmd_recheck(cj, a):
-    print(json.dumps(live_c(cj, a.pid, a.vid)))
+    try: result = live_c(cj, a.pid, a.vid)
+    except PointsLow as e:
+        print(json.dumps(dict(ok=False, status='blocked_api_points', pid=a.pid, vid=a.vid, reason=str(e))))
+        return 2
+    except CJError as e:
+        print(json.dumps(dict(ok=False, status='supplier_error', pid=a.pid, vid=a.vid, reason=str(e))))
+        return 1
+    print(json.dumps(result))
+    return 0
 
 # ---------- selftest ----------
 class FakeCJ:
