@@ -27,6 +27,9 @@ jobs:
   research:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,7 +49,9 @@ jobs:
           key: cj-seen-${{ github.run_id }}
           restore-keys: cj-seen-
       - name: Selftest (no key, no CJ calls)
-        run: python3 cj/cj_research.py selftest | tail -1
+        run: |
+          set -euo pipefail
+          python3 cj/cj_research.py selftest | tail -1
       - name: Search CJ (staging only, nothing enqueued)
         env:
           CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
@@ -55,11 +60,12 @@ jobs:
           PAGES: ${{ github.event.inputs.pages || '6' }}
           PERKW: ${{ github.event.inputs.per_keyword || '0' }}
         run: |
+          set -euo pipefail
+          trap 'rm -f cj/.token.json' EXIT
           mkdir -p results
           ARGS=(--pages "$PAGES" --max-products "$MAXP" --per-keyword "$PERKW" --no-photos --out "$GITHUB_WORKSPACE/results/items")
           if [ -n "$KW" ]; then ARGS+=(--keywords "$KW"); fi
           python3 cj/cj_research.py search "${ARGS[@]}" | tee results/summary.json
-          rm -f cj/.token.json
       - name: Save seen product ids
         if: always()
         uses: actions/cache/save@v4

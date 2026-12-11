@@ -141,6 +141,7 @@ class CJ:
         self.key = key; self.gap = gap; self.reserve = reserve; self.last = 0; self.remaining = None; self.calls = 0
         self.used = None; self.first_pi = None; self.last_pi = None; self.pts = {}; self.n = {}   # per-endpoint points (usedToday deltas) for the run summary
         self.tok = self._load_token()
+        self.points_blocked = None   # latch a quota stop for the rest of this process
     def _load_token(self):
         p = f'{CJD}/.token.json'
         try:
@@ -184,13 +185,16 @@ class CJ:
         fd = os.open(f'{CJD}/.token.json', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w') as f: json.dump({'accessToken': self.tok, 'exp': time.time() + 170 * 86400, 'key_tail': self.key[-6:]}, f)
     def call(self, method, path, params=None, body=None):
+        if self.points_blocked is not None: raise PointsLow(self.points_blocked)
         if self.tok is None: self.login()
         if self.remaining is not None and self.remaining < self.reserve: raise PointsLow('CJ points remaining %s < reserve %s' % (self.remaining, self.reserve))
         for attempt in range(4):
             o = self._raw(method, path, params, body)
             c = o.get('code')
             if c == 200: return o.get('data')
-            if c == 429 and 'points' in str(o.get('message', '')).lower(): raise PointsLow(o.get('message'))
+            if c in (16900500, '16900500') or (c == 429 and 'points' in str(o.get('message', '')).lower()):
+                self.points_blocked = 'code %s: %s' % (c, o.get('message', 'Insufficient API points'))
+                raise PointsLow(self.points_blocked)   # no retries or further endpoint calls this run
             if c in (429, 1600200) or 'too many' in str(o.get('message', '')).lower(): time.sleep(2 + 3 * attempt); continue
             if c in (401, 1600001, 1600003) and attempt == 0: self.login(); continue   # token expired/invalid
             raise CJError('%s %s -> code %s: %s' % (method, path, c, o.get('message')))
@@ -357,6 +361,7 @@ def cmd_search(cj, a):
     kwpage = seen.setdefault('__kwpage__', {})   # Dec 10 14:45: keyword -> next listV2 page to fetch (pages already walked are never paid for again; 50 points each)
     existing = set(os.listdir(a.out)) if os.path.isdir(a.out) else set()
     stats = {}; rejected = []; written = []; checked = 0; pages_fetched = 0; cur_pid = None
+    status = 'completed'; blocked_reason = None
     try:
         kws = [k.strip() for k in a.keywords.split(',') if k.strip()]
         for ki, kw in enumerate(kws):
@@ -396,12 +401,14 @@ def cmd_search(cj, a):
                 if partial or checked >= a.max_products or (a.per_keyword and checked - kw_start >= a.per_keyword): break
             if checked >= a.max_products: break
     except PointsLow as e:
-        print('STOPPED (points):', e)
+        status = 'blocked_api_points'; blocked_reason = str(e)
+        print('STOPPED (points):', e, file=sys.stderr)
         if cur_pid: seen.pop(cur_pid, None)      # the product being processed was cut off: look at it again next run
     json.dump(seen, open(seen_p, 'w'))
-    print(json.dumps(dict(products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining,
+    print(json.dumps(dict(status=status, blocked_reason=blocked_reason, products_checked=checked, items_written=len(written), ids=written, rejections=stats, cj_calls=cj.calls, points_remaining=cj.remaining,
                           reserve=cj.reserve, list_pages_fetched=pages_fetched, points_by_endpoint=cj.pts, calls_by_endpoint=cj.n, points_first=cj.first_pi, points_last=cj.last_pi,
                           kw_cursors={k: v for k, v in kwpage.items()}, unmapped_colours=UNMAPPED, usd_cad=rate, fx=rate_src, out=a.out, enqueued=a.enqueue), indent=1))
+    return 2 if status == 'blocked_api_points' else 0
 
 def live_c(cj, pid, vid):
     """live qty-1 C (CAD) for one CJ variant: product/query (variant price, 10 pts) + freightCalculate (10 pts)."""
@@ -424,18 +431,24 @@ class FakeCJ:
     def detail(self, pid): return self.det.get(pid, {})
     def freight(self, vid): self.calls += 1; return [{'logisticName': 'CJPacket Ordinary', 'logisticPrice': 3.5, 'logisticAging': '10-15'}, {'logisticName': 'YunExpress', 'logisticPrice': 5.9, 'logisticAging': '7-12'}]
 def cmd_selftest():
+    rate, src = 1.4378, 'fixed selftest fixture (no network)'
     img = lambda n: f'https://example.invalid/{n}.jpg'
     base = dict(categoryName="Women's Clothing / Bottoms / Skirts", productImageSet=[img(i) for i in range(1, 6)],
                 variants=[dict(vid='V-black-M', variantKey='Black-M', variantSellPrice=9.5, variantImage=img('b'), variantWeight=300, inventories=[dict(totalInventory=40)]),
                           dict(vid='V-black-S', variantKey='Black-S', variantSellPrice=9.5, variantImage=img('b'), variantWeight=300),
                           dict(vid='V-pink-M', variantKey='Pink-M', variantSellPrice=9.5, variantImage=img('p'), variantWeight=300),
-                          dict(vid='V-navy-M', variantKey='Navy Blue-M', variantSellPrice=62.0, variantImage=img('n'), variantWeight=300),
+                          dict(vid='V-navy-M', variantKey='Navy Blue-M', variantSellPrice=(C_CAP / rate) + 1, variantImage=img('n'), variantWeight=300),
                           dict(vid='V-oos', variantKey='Red-M', variantSellPrice=9.5, variantImage=img('r'), inventories=[dict(totalInventory=0)]),
                           dict(vid='V-x', variantKey='Satin', variantSellPrice=9.5)])
-    rate, src = usd_cad(); stats = {}; rej = []; fake = FakeCJ()
+    stats = {}; rej = []; fake = FakeCJ()
     items = process_product(fake, dict(base, pid='P-1', productNameEn='2026 New Women Knitted Mini Skirt High Waist Fashion'), rate, src, stats, rej)
     print(json.dumps(items[0], indent=1)); print('stats', stats)
     assert [i['colour'] for i in items] == ['Black', 'Pink'], [i['colour'] for i in items]
+    assert stats.get('over cap before freight') == 1, stats
+    assert p4.FLOOR == 22.50, p4.FLOOR
+    for item in items:
+        assert 0.84 * item['P_depop'] - item['C'] >= 22.50, item
+        assert 0.80 * item['P_posh'] - item['C'] >= 22.50, item
     assert fake.calls == 1, fake.calls            # freight cached per weight/volume
     it = items[0]; assert it['C'] == round((9.5 + 3.5) * rate, 2) and it['P_depop'] and it['P_posh'] and it['ae_id'] == 'cj_P-1_black' and it['needs_live_recheck'] and it['checked_at']
     assert it['size'] == 'M' and len(it['photo_urls']) >= 2 and len(it['title']) <= 60, it['title']
@@ -485,4 +498,4 @@ if __name__ == '__main__':
     if not key: sys.exit('CJ_API_KEY is not set (CJ account > API page > API Key). Nothing was called.')
     NO_PHOTOS = bool(getattr(a, 'no_photos', False))
     cj = CJ(key, reserve=(a.reserve if getattr(a, 'reserve', None) is not None else dynamic_reserve())); cj.use_detail = not getattr(a, 'no_detail', False)
-    (cmd_search if a.cmd == 'search' else cmd_recheck)(cj, a)
+    sys.exit((cmd_search if a.cmd == 'search' else cmd_recheck)(cj, a))
