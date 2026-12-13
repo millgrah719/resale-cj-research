@@ -70,6 +70,24 @@ def edge_text(im):
         for x in range(300):
             n += 1; hi += px[x, y] > 120
     return hi / n
+def ocr_words(im):
+    """words tesseract reads with confidence >= 70 (watermarks, shop names, slogans, size labels); None when tesseract is missing"""
+    import subprocess, tempfile
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png") as f:
+            g = im.convert("L"); g.thumbnail((1000, 1000)); g.save(f.name)
+            o = subprocess.run(["tesseract", f.name, "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=30).stdout
+    except Exception:
+        return None
+    out = []
+    for l in o.splitlines()[1:]:
+        c = l.split("	")
+        if len(c) >= 12 and c[11].strip():
+            try: conf = float(c[10])
+            except ValueError: continue
+            w = re.sub(r"[^A-Za-z0-9]", "", c[11])
+            if conf >= 70 and len(w) >= 3 and re.search(r"[A-Za-z]{2}", w): out.append(w)
+    return out
 _m = None
 def model():
     global _m
@@ -121,12 +139,12 @@ def features(inp, outp, shard="0/1", budget=1500):
                 if im is None or min(im.size) < 300: imgs.append(dict(src=u, ok=False)); continue
                 col, q, gp, strips = clip_feats(im, r.get("garment"))
                 imgs.append(dict(src=u, ok=True, w=im.size[0], h=im.size[1], white=round(white_bg(im), 3), collage=collage(im), ah=ahash(im),
-                                 edge=round(edge_text(im), 4), col=col, q=q, gp=gp, strips=strips))
+                                 edge=round(edge_text(im), 4), ocr=ocr_words(im), col=col, q=q, gp=gp, strips=strips))
             o.write(json.dumps(dict(key=r["key"], colour=r.get("colour"), raw_colour=r.get("raw_colour") or r.get("supplier_colour"), siblings=r.get("siblings"),
                                     garment=r.get("garment") or r.get("garment_type"), label=r.get("label"), approved=r.get("approved"),
                                     anchor_first=bool(r.get("photo_urls")), imgs=imgs)) + "\n"); o.flush()
 # ---------- decision ----------
-T = dict(white=0.40, q_bad=0.15, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.13, review_p=0.40, strip_sib=0.25, garm=0.25)
+T = dict(white=0.20, q_bad=0.06, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.13, review_p=0.40, strip_sib=0.25, garm=0.25)
 BAD = ("collage", "text", "chart", "swatch", "multi", "cjk", "panels")
 NONCOLOUR = __import__("re").compile(r"short|long|sleeve|set|suit|piece|pcs|top|skirt|pants|dress|with|and|\+|&|/|stripe|print|flower|floral|plaid|\d", __import__("re").I)
 def img_ok(im, tgt, t, sib, garm=None):
@@ -134,6 +152,8 @@ def img_ok(im, tgt, t, sib, garm=None):
     if im["white"] > t["white"]: return False, "white bg"
     if im["collage"]: return False, "collage"
     if im["edge"] > t["edge"]: return False, "text band"
+    if im.get("ocr") is None and "ocr" in im: return False, "ocr unavailable"
+    if im.get("ocr"): return False, "text: " + " ".join(im["ocr"][:3])
     q = im["q"]
     if sum(q[k] for k in BAD) > t["q_bad"]: return False, "collage/text/chart/multi"
     if q["whitebg"] > t["q_white"]: return False, "white bg (clip)"

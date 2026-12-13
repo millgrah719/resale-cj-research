@@ -41,6 +41,7 @@ jobs:
         with: { python-version: '3.12' }
       - uses: actions/cache@v4
         with: { path: ~/.cache/huggingface, key: clip-b32-v1 }
+      - run: sudo apt-get install -y -qq tesseract-ocr >/dev/null
       - run: pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --quiet open_clip_torch pillow
       - run: |
           mkdir -p out
