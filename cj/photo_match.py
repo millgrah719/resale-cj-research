@@ -149,7 +149,7 @@ def features(inp, outp, shard="0/1", budget=1500):
                                     garment=r.get("garment") or r.get("garment_type"), label=r.get("label"), approved=r.get("approved"),
                                     anchor_first=bool(r.get("photo_urls")), imgs=imgs)) + "\n"); o.flush()
 # ---------- decision ----------
-T = dict(white=0.20, q_bad=0.06, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.13, review_p=0.40, strip_sib=0.25, garm=0.25)
+T = dict(white=0.20, q_bad=0.06, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.13, review_p=0.40, strip_sib=0.25, garm=0.25, wm=0.25)
 BAD = ("collage", "text", "chart", "swatch", "multi", "cjk", "panels")
 NONCOLOUR = __import__("re").compile(r"short|long|sleeve|set|suit|piece|pcs|top|skirt|pants|dress|with|and|\+|&|/|stripe|print|flower|floral|plaid|\d", __import__("re").I)
 def img_ok(im, tgt, t, sib, garm=None):
