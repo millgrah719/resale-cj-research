@@ -27,7 +27,7 @@ try:
 except Exception:
     rb = None
 
-C_CAP = 100.00   # Dec 10 4 PM (Graham): raised 70 -> 100; Depop max 145.99 / Poshmark max 154 in price4.py; $22.50 listing floor since Dec 10 4:06 PM
+C_CAP = 42.87   # Dec 12 brief: P = smallest X.99 with 0.821P-0.30-C>=22.50, P cap 79.99 -> C <= 42.87
 # Dec 10 keyword refresh (same list as /workspace/cj_curate/auto_research.sh): boost terms first; pants/wide-leg/flare dropped.
 # Dec 10 14:45 (points efficiency): coats/jackets first (photo-check pass rate ~25%/product vs 7% for sweaters), sweater terms dropped, more jacket/dress/skirt terms.
 # Previous list (restore if wanted): faux leather jacket women, faux fur coat women, wool coat women, wrap dress, wrap top, plaid dress, sequin dress, lace blouse, lace trim top,
