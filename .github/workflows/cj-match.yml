@@ -1,0 +1,80 @@
+name: cj-match
+# Automatic per-colour photo matcher (open_clip ViT-B-32 on the free runner CPU). No secrets used.
+# feed mode: multi-colour cj-feed records -> match/<run>.jsonl on cj-feed (read by the Mac cj_build.py), then re-dispatches itself while work remains.
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'feed or calib', default: 'feed' }
+      per_run: { description: 'records per run (split over 8 shards)', default: '4000' }
+  schedule:
+    - cron: '41 */2 * * *'
+concurrency: { group: cj-match, cancel-in-progress: false }
+permissions: { contents: write, actions: write }
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs: { n: '${{ steps.p.outputs.n }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          mkdir -p in
+          if [ "${{ github.event.inputs.mode || 'feed' }}" = calib ]; then cp cj/calib_in.jsonl in/in.jsonl
+          else
+            git fetch -q --depth 1 origin cj-feed && git worktree add -q -f "$RUNNER_TEMP/feed" FETCH_HEAD
+            python3 cj/match_input.py "$RUNNER_TEMP/feed" in/in.jsonl "${{ github.event.inputs.per_run || '4000' }}"
+          fi
+          echo "n=$(wc -l < in/in.jsonl)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: match-in, path: in/, retention-days: 3 }
+  match:
+    needs: prep
+    if: needs.prep.outputs.n != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: match-in, path: in }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: clip-b32-v1 }
+      - run: pip install --quiet torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --quiet open_clip_torch pillow
+      - run: |
+          mkdir -p out
+          BUDGET=2100 python3 cj/photo_match.py features in/in.jsonl out/feat_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }}/8
+          python3 cj/photo_match.py decide out/feat_${{ matrix.shard }}.jsonl out/dec_${{ matrix.shard }}.jsonl
+          wc -l out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: 'match-out-${{ matrix.shard }}', path: out/, retention-days: 7 }
+  publish:
+    needs: [prep, match]
+    if: always() && needs.prep.outputs.n != '0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'match-out-*', path: out, merge-multiple: true }
+      - name: Publish decisions to cj-feed (feed mode)
+        if: (github.event.inputs.mode || 'feed') == 'feed'
+        run: |
+          cat out/dec_*.jsonl > "$RUNNER_TEMP/dec.jsonl" || true
+          [ -s "$RUNNER_TEMP/dec.jsonl" ] || exit 0
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          for i in 1 2 3 4; do
+            rm -rf "$RUNNER_TEMP/feed"; git worktree prune
+            git fetch -q --depth 1 origin cj-feed && git worktree add -q -f "$RUNNER_TEMP/feed" FETCH_HEAD || break
+            cd "$RUNNER_TEMP/feed"; git checkout -q -B cj-feed; mkdir -p match
+            cp "$RUNNER_TEMP/dec.jsonl" "match/$GITHUB_RUN_ID.jsonl"; git add match; git commit -qm "cj-match run $GITHUB_RUN_ID"
+            if git push -q origin cj-feed; then cd "$GITHUB_WORKSPACE"; break; fi
+            cd "$GITHUB_WORKSPACE"; sleep 7
+          done
+          python3 -c "import json,collections;print(collections.Counter(json.loads(l)['verdict'] for l in open('$RUNNER_TEMP/dec.jsonl')))"
+      - name: Continue while records remain (self-dispatch chain; GitHub skips many scheduled runs)
+        if: (github.event.inputs.mode || 'feed') == 'feed'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          q=$(gh run list -R "$GITHUB_REPOSITORY" -w cj-match --json status --jq '[.[]|select(.status=="queued" or .status=="pending" or .status=="waiting")]|length')
+          if [ "$q" = 0 ]; then gh workflow run cj-match.yml -R "$GITHUB_REPOSITORY" -f mode=feed -f per_run=4000; else echo "already queued: $q"; fi
