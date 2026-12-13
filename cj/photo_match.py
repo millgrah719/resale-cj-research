@@ -32,6 +32,7 @@ QUAL = [("model", "a photo of a woman model wearing the clothing"), ("detail", "
         ("chart", "a size chart table with numbers"), ("swatch", "a colour swatch chart showing many colour options"),
         ("multi", "several identical garments in different colours side by side"), ("cjk", "an image with Chinese characters and text labels"),
         ("panels", "two or three photos placed side by side in one image")]
+WM = ["a photo of a woman", "a photo of a woman with a brand name watermark written on the photo", "a photo of a woman with words written on it"]
 GARMS = {"dress": "a dress", "skirt": "a skirt", "top": "a top or blouse", "sweater": "a knit sweater", "cardigan": "a cardigan", "jacket": "a jacket or coat",
          "pants": "a pair of trousers", "jeans": "a pair of jeans"}
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0"}
@@ -115,7 +116,8 @@ def clip_feats(im, garment):
         ce = text_emb(tuple(f"a photo of a {w} {g}" for c, w in names))
         p = (100 * e @ ce.T).softmax(-1)[0].tolist(); col = {}
         for (c, w), v in zip(names, p): col[c] = col.get(c, 0) + v
-        qe = text_emb(tuple(q for _, q in QUAL)); q = (100 * e @ qe.T).softmax(-1)[0].tolist()
+        qe = text_emb(tuple(q for _, q in QUAL)); q = (100 * e @ qe.T).softmax(-1)[0].tolist(); q = dict(enumerate(q))
+        we = text_emb(tuple(WM)); wp = (100 * e @ we.T).softmax(-1)[0].tolist(); q["wm"] = wp[1] + wp[2]
         ge = text_emb(tuple("a photo of a woman wearing " + v for v in GARMS.values())); gp = (100 * e @ ge.T).softmax(-1)[0].tolist()
         strips = []
         w, h = im.size
@@ -124,7 +126,7 @@ def clip_feats(im, garment):
             sp = (100 * se @ ce.T).softmax(-1)[0].tolist(); sc = {}
             for (c, w2), v in zip(names, sp): sc[c] = sc.get(c, 0) + v
             strips.append({k: round(v, 3) for k, v in sc.items() if v >= 0.02})
-    return {k: round(v, 4) for k, v in col.items()}, {k: round(v, 4) for (k, _), v in zip(QUAL, q)}, {k: round(v, 4) for k, v in zip(GARMS, gp)}, strips
+    return {k: round(v, 4) for k, v in col.items()}, dict({k: round(q[i], 4) for i, (k, _) in enumerate(QUAL)}, wm=round(q["wm"], 4)), {k: round(v, 4) for k, v in zip(GARMS, gp)}, strips
 def item_cands(r):
     if r.get("cands"): return [c["src"] for c in r["cands"]]
     return r.get("photo_urls") or []
@@ -158,6 +160,7 @@ def img_ok(im, tgt, t, sib, garm=None):
     if im.get("ocr") is None and "ocr" in im: return False, "ocr unavailable"
     if im.get("ocr"): return False, "text: " + " ".join(im["ocr"][:3])
     q = im["q"]
+    if q.get("wm", 0) > t.get("wm", 0.5): return False, "watermark/words (clip %.2f)" % q["wm"]
     if sum(q[k] for k in BAD) > t["q_bad"]: return False, "collage/text/chart/multi"
     if q["whitebg"] > t["q_white"]: return False, "white bg (clip)"
     col = im["col"]; p = col.get(tgt, 0); other = max(v for k, v in col.items() if k != tgt)
