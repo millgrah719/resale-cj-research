@@ -73,20 +73,23 @@ def edge_text(im):
 def ocr_words(im):
     """words tesseract reads with confidence >= 70 (watermarks, shop names, slogans, size labels); None when tesseract is missing"""
     import subprocess, tempfile
+    g0 = im.convert("L"); W, H = g0.size; out = []
+    crops = [g0, g0.crop((0, 0, W, H // 4)).resize((W * 2, (H // 4) * 2)), g0.crop((0, 3 * H // 4, W, H)).resize((W * 2, (H - 3 * H // 4) * 2))]
     try:
-        with tempfile.NamedTemporaryFile(suffix=".png") as f:
-            g = im.convert("L"); g.thumbnail((1000, 1000)); g.save(f.name)
-            o = subprocess.run(["tesseract", f.name, "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=30).stdout
+        for g in crops:
+            g = g.copy(); g.thumbnail((1600, 1600))
+            with tempfile.NamedTemporaryFile(suffix=".png") as f:
+                g.save(f.name)
+                o = subprocess.run(["tesseract", f.name, "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=30).stdout
+            for l in o.splitlines()[1:]:
+                c = l.split("	")
+                if len(c) >= 12 and c[11].strip():
+                    try: conf = float(c[10])
+                    except ValueError: continue
+                    w = re.sub(r"[^A-Za-z0-9]", "", c[11])
+                    if (conf >= 70 and len(w) >= 3 or conf >= 45 and len(w) >= 5) and re.search(r"[A-Za-z]{3}", w): out.append(w)
     except Exception:
         return None
-    out = []
-    for l in o.splitlines()[1:]:
-        c = l.split("	")
-        if len(c) >= 12 and c[11].strip():
-            try: conf = float(c[10])
-            except ValueError: continue
-            w = re.sub(r"[^A-Za-z0-9]", "", c[11])
-            if conf >= 70 and len(w) >= 3 and re.search(r"[A-Za-z]{2}", w): out.append(w)
     return out
 _m = None
 def model():
