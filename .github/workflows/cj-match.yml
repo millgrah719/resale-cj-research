@@ -22,7 +22,8 @@ jobs:
           if [ "${{ github.event.inputs.mode || 'feed' }}" = calib ]; then cp cj/calib_in.jsonl in/in.jsonl
           else
             git fetch -q --depth 1 origin cj-feed && git worktree add -q -f "$RUNNER_TEMP/feed" FETCH_HEAD
-            python3 cj/match_input.py "$RUNNER_TEMP/feed" in/in.jsonl "${{ github.event.inputs.per_run || '4000' }}"
+            curl -sfL --max-time 60 https://millgrah719.github.io/mac/match_in.jsonl -o "$RUNNER_TEMP/extra.jsonl" || : > "$RUNNER_TEMP/extra.jsonl"
+            python3 cj/match_input.py "$RUNNER_TEMP/feed" in/in.jsonl "${{ github.event.inputs.per_run || '4000' }}" "$RUNNER_TEMP/extra.jsonl"
           fi
           echo "n=$(wc -l < in/in.jsonl)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
