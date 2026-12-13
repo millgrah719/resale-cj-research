@@ -30,7 +30,10 @@ QUAL = [("model", "a photo of a woman model wearing the clothing"), ("detail", "
         ("flat", "a photo of clothing laid flat or on a hanger"), ("whitebg", "a product photo on a plain white background"),
         ("collage", "a collage grid of several different photos"), ("text", "an advertisement image with large text, words and logos"),
         ("chart", "a size chart table with numbers"), ("swatch", "a colour swatch chart showing many colour options"),
-        ("multi", "several identical garments in different colours side by side")]
+        ("multi", "several identical garments in different colours side by side"), ("cjk", "an image with Chinese characters and text labels"),
+        ("panels", "two or three photos placed side by side in one image")]
+GARMS = {"dress": "a dress", "skirt": "a skirt", "top": "a top or blouse", "sweater": "a knit sweater", "cardigan": "a cardigan", "jacket": "a jacket or coat",
+         "pants": "a pair of trousers", "jeans": "a pair of jeans"}
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0"}
 def fetch(u):
     try:
@@ -92,7 +95,15 @@ def clip_feats(im, garment):
         p = (100 * e @ ce.T).softmax(-1)[0].tolist(); col = {}
         for (c, w), v in zip(names, p): col[c] = col.get(c, 0) + v
         qe = text_emb(tuple(q for _, q in QUAL)); q = (100 * e @ qe.T).softmax(-1)[0].tolist()
-    return {k: round(v, 4) for k, v in col.items()}, {k: round(v, 4) for (k, _), v in zip(QUAL, q)}
+        ge = text_emb(tuple("a photo of a woman wearing " + v for v in GARMS.values())); gp = (100 * e @ ge.T).softmax(-1)[0].tolist()
+        strips = []
+        w, h = im.size
+        for box in ((0, 0, w // 3, h), (w // 3, 0, 2 * w // 3, h), (2 * w // 3, 0, w, h), (0, 0, w, h // 2), (0, h // 2, w, h)):
+            se = m.encode_image(pre(im.crop(box)).unsqueeze(0)); se = se / se.norm(dim=-1, keepdim=True)
+            sp = (100 * se @ ce.T).softmax(-1)[0].tolist(); sc = {}
+            for (c, w2), v in zip(names, sp): sc[c] = sc.get(c, 0) + v
+            strips.append({k: round(v, 3) for k, v in sc.items() if v >= 0.02})
+    return {k: round(v, 4) for k, v in col.items()}, {k: round(v, 4) for (k, _), v in zip(QUAL, q)}, {k: round(v, 4) for k, v in zip(GARMS, gp)}, strips
 def item_cands(r):
     if r.get("cands"): return [c["src"] for c in r["cands"]]
     return r.get("photo_urls") or []
@@ -108,16 +119,17 @@ def features(inp, outp, shard="0/1", budget=1500):
             imgs = []
             for u, im in zip(urls, ims):
                 if im is None or min(im.size) < 300: imgs.append(dict(src=u, ok=False)); continue
-                col, q = clip_feats(im, r.get("garment"))
+                col, q, gp, strips = clip_feats(im, r.get("garment"))
                 imgs.append(dict(src=u, ok=True, w=im.size[0], h=im.size[1], white=round(white_bg(im), 3), collage=collage(im), ah=ahash(im),
-                                 edge=round(edge_text(im), 4), col=col, q=q))
+                                 edge=round(edge_text(im), 4), col=col, q=q, gp=gp, strips=strips))
             o.write(json.dumps(dict(key=r["key"], colour=r.get("colour"), raw_colour=r.get("raw_colour") or r.get("supplier_colour"), siblings=r.get("siblings"),
                                     garment=r.get("garment") or r.get("garment_type"), label=r.get("label"), approved=r.get("approved"),
                                     anchor_first=bool(r.get("photo_urls")), imgs=imgs)) + "\n"); o.flush()
 # ---------- decision ----------
-T = dict(white=0.40, q_bad=0.25, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.06, review_p=0.40)
-BAD = ("collage", "text", "chart", "swatch", "multi")
-def img_ok(im, tgt, t, sib):
+T = dict(white=0.40, q_bad=0.15, q_white=0.30, p_col=0.60, margin=0.35, dup=10, edge=0.13, review_p=0.40, strip_sib=0.25, garm=0.25)
+BAD = ("collage", "text", "chart", "swatch", "multi", "cjk", "panels")
+NONCOLOUR = __import__("re").compile(r"short|long|sleeve|set|suit|piece|pcs|top|skirt|pants|dress|with|and|\+|&|/|stripe|print|flower|floral|plaid|\d", __import__("re").I)
+def img_ok(im, tgt, t, sib, garm=None):
     if not im.get("ok"): return False, "download"
     if im["white"] > t["white"]: return False, "white bg"
     if im["collage"]: return False, "collage"
@@ -127,22 +139,29 @@ def img_ok(im, tgt, t, sib):
     if q["whitebg"] > t["q_white"]: return False, "white bg (clip)"
     col = im["col"]; p = col.get(tgt, 0); other = max(v for k, v in col.items() if k != tgt)
     if p < t["p_col"] or p - other < t["margin"]: return False, "colour %s %.2f" % (max(col, key=col.get), p)
-    for s in sib:   # another colour of the same product must not be likely
+    for s in sib:   # another colour of the same product must not be likely, in the whole image or any third/half of it
         if s != tgt and col.get(s, 0) > 0.15: return False, "sibling colour %s" % s
+        for st in im.get("strips") or []:
+            if st.get(s, 0) > t["strip_sib"]: return False, "sibling colour %s in part of image" % s
+    g = im.get("gp") or {}
+    if garm and g and g.get(garm, 0) < t["garm"]: return False, "garment %s not shown (%.2f)" % (garm, g.get(garm, 0))
     return True, "ok p=%.2f" % p
 def decide_row(r, t=T):
     tgt = canon(r.get("colour") or "") or canon(r.get("raw_colour") or "")
     if not tgt or tgt in ("Teal",): return dict(verdict="drop", why="colour not a single Depop colour", colour=None, photos=[])
+    raw = r.get("raw_colour") or ""
+    if NONCOLOUR.search(__import__("re").sub(r"(?i)light|dark|sky|navy|rose|wine|off|baby|army|coffee", "", raw)): return dict(verdict="review", why="variant name has non-colour words: " + raw, colour=tgt, photos=[])
+    garm = r.get("garment")
     sib = sorted({canon(s) for s in (r.get("siblings") or []) if canon(s)} - {tgt})
     good = []; hs = []; notes = []
     for im in r["imgs"]:
-        ok, why = img_ok(im, tgt, t, sib); notes.append(why)
+        ok, why = img_ok(im, tgt, t, sib, garm); notes.append(why)
         if not ok: continue
         if any(ham(im["ah"], h) <= t["dup"] for h in hs): notes[-1] = "near-duplicate"; continue
         hs.append(im["ah"]); good.append(im["src"])
     if len(good) >= 2: return dict(verdict="auto", colour=tgt, photos=good[:6], notes=notes)
     loose = dict(t, p_col=t["review_p"], margin=0.15, q_bad=0.4, q_white=0.45)
-    n2 = sum(1 for im in r["imgs"] if img_ok(im, tgt, loose, sib)[0])
+    n2 = sum(1 for im in r["imgs"] if img_ok(im, tgt, loose, sib, garm)[0])
     return dict(verdict="review" if n2 >= 2 else "drop", colour=tgt, photos=good, notes=notes, why=f"{len(good)} strict / {n2} loose photos")
 def decide(inp, outp):
     with open(outp, "w") as o:
