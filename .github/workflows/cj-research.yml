@@ -4,7 +4,7 @@ on:
     inputs:
       max_products:
         description: 'products to check this run (each ~3 API calls at 1 req/s)'
-        default: '20'
+        default: '30'
       keywords:
         description: 'comma-separated search keywords (blank = script defaults)'
         default: ''
@@ -57,7 +57,7 @@ jobs:
       - name: Search CJ (staging only, nothing enqueued)
         env:
           CJ_API_KEY: ${{ secrets.CJ_API_KEY }}
-          MAXP: ${{ github.event.inputs.max_products || '20' }}
+          MAXP: ${{ github.event.inputs.max_products || '30' }}
           KW: ${{ github.event.inputs.keywords || '' }}
           PAGES: ${{ github.event.inputs.pages || '6' }}
           PERKW: ${{ github.event.inputs.per_keyword || '0' }}
@@ -101,6 +101,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          m=$(gh run list -R "$GITHUB_REPOSITORY" -w cj-match --json status --jq '[.[]|select(.status=="queued" or .status=="in_progress" or .status=="pending" or .status=="waiting")]|length')
+          if [ "$m" = 0 ]; then gh workflow run cj-match.yml -R "$GITHUB_REPOSITORY" -f mode=feed -f per_run=1200 || true; fi   # score the new products right away (Dec 13)
           wait=$(( 45*60 - ($(date +%s) - T0) )); if [ $wait -gt 0 ]; then sleep $wait; fi
           q=$(gh run list -R "$GITHUB_REPOSITORY" -w cj-research --json status --jq '[.[]|select(.status=="queued" or .status=="pending" or .status=="waiting")]|length')
-          if [ "$q" = 0 ]; then gh workflow run cj-research.yml -R "$GITHUB_REPOSITORY" -f max_products=20; else echo "already queued: $q"; fi
+          if [ "$q" = 0 ]; then gh workflow run cj-research.yml -R "$GITHUB_REPOSITORY" -f max_products=30; else echo "already queued: $q"; fi
